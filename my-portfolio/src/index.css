@@ -2,12 +2,78 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --acc: #c6ff3d;
+  --ink: #05060a;
+}
+
 html {
   scroll-behavior: smooth;
+  background: var(--ink);
 }
 
 body {
-  background-color: #020617;
-  color: #e2e8f0;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--ink);
+  color: #e7e9ee;
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--acc);
+  color: var(--ink);
+}
+
+/* accent helpers (Tailwind 3 can't put /opacity on CSS-variable colours) */
+.text-acc { color: var(--acc); }
+.bg-acc { background-color: var(--acc); }
+.border-acc { border-color: var(--acc); }
+.bg-acc-soft { background-color: color-mix(in srgb, var(--acc) 10%, transparent); }
+.border-acc-soft { border-color: color-mix(in srgb, var(--acc) 35%, transparent); }
+.glow-acc { box-shadow: 0 0 40px -8px color-mix(in srgb, var(--acc) 60%, transparent); }
+
+/* film grain */
+.grain {
+  position: fixed;
+  inset: -50%;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* spotlight that follows the cursor inside a card */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background: radial-gradient(480px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--acc) 13%, transparent), transparent 45%);
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.spotlight:hover::before { opacity: 1; }
+
+/* marquee */
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.marquee { display: flex; width: max-content; animation: marquee 45s linear infinite; }
+.marquee-rev { animation-direction: reverse; }
+
+/* outlined display text */
+.text-outline { color: transparent; -webkit-text-stroke: 1px rgba(231, 233, 238, 0.35); }
+
+/* custom cursor: hide the native one on fine pointers, keep it for text fields */
+@media (pointer: fine) {
+  html.custom-cursor, html.custom-cursor * { cursor: none !important; }
+  html.custom-cursor input, html.custom-cursor textarea { cursor: text !important; }
+}
+.cursor-dot, .cursor-ring { will-change: transform; display: none; }
+/* shown only once a real mouse has moved, so touch devices never see a stray ring */
+html.cursor-live .cursor-dot, html.cursor-live .cursor-ring { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee { animation: none; }
+  html { scroll-behavior: auto; }
 }

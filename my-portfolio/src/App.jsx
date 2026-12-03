@@ -1,638 +1,885 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 // eslint-disable-next-line no-unused-vars -- motion is used as <motion.div> in JSX
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Github, Linkedin, Mail, ExternalLink, ArrowUpRight, ArrowRight, Sun, Palette, Menu, X,
-  Brain, Server, Database, Cloud, Code, Briefcase, GraduationCap, Trophy, Quote,
-  MapPin, Sparkles, Layers, Gauge, Lightbulb, Rocket,
-} from 'lucide-react';
+import { motion, AnimatePresence, useInView, useScroll, useSpring, useTransform, useReducedMotion } from 'framer-motion';
+import { Github, Linkedin, Mail, ArrowUpRight, ArrowDown, Search, Menu, X, ExternalLink, Command } from 'lucide-react';
 import {
   profile, quote, currentlyBuilding, stats, experience, education,
   projectCategories, projects, skills, journey, lessons, achievements,
 } from './data';
+import EmbeddingField from './components/EmbeddingField';
+import AskPalette from './components/AskPalette';
+import Boot from './components/Boot';
+import Cursor from './components/Cursor';
 
-// ─────────────────────────── THEMES ───────────────────────────
-const themes = [
-  {
-    name: 'Dark Void', isDark: true,
-    colors: {
-      bg: '#020617', textMain: '#e2e8f0', textMuted: '#94a3b8',
-      accent: '#22d3ee', accentGradient: '#a78bfa',
-      glassBg: 'rgba(255,255,255,0.04)', glassBorder: 'rgba(255,255,255,0.09)',
-      glow1: 'rgba(124,58,237,0.22)', glow2: 'rgba(8,145,178,0.16)',
-    },
-  },
-  {
-    name: 'Daylight Blue', isDark: false,
-    colors: {
-      bg: '#f8fafc', textMain: '#0f172a', textMuted: '#475569',
-      accent: '#2563eb', accentGradient: '#7c3aed',
-      glassBg: 'rgba(15,23,42,0.035)', glassBorder: 'rgba(15,23,42,0.09)',
-      glow1: 'rgba(59,130,246,0.15)', glow2: 'rgba(139,92,246,0.15)',
-    },
-  },
-  {
-    name: 'Sunset Warmth', isDark: false,
-    colors: {
-      bg: '#fff7ed', textMain: '#431407', textMuted: '#9a3412',
-      accent: '#ea580c', accentGradient: '#db2777',
-      glassBg: 'rgba(67,20,7,0.04)', glassBorder: 'rgba(67,20,7,0.09)',
-      glow1: 'rgba(234,88,12,0.15)', glow2: 'rgba(219,39,119,0.15)',
-    },
-  },
-  {
-    name: 'Neo Mint', isDark: false,
-    colors: {
-      bg: '#f0fdf4', textMain: '#064e3b', textMuted: '#166534',
-      accent: '#059669', accentGradient: '#0d9488',
-      glassBg: 'rgba(6,78,59,0.04)', glassBorder: 'rgba(6,78,59,0.09)',
-      glow1: 'rgba(16,185,129,0.15)', glow2: 'rgba(20,184,166,0.15)',
-    },
-  },
+const ACCENTS = [
+  { name: 'Acid', hex: '#c6ff3d' },
+  { name: 'Ion', hex: '#3de8ff' },
+  { name: 'Ember', hex: '#ff7a45' },
 ];
 
-const navLinks = [
+const NAV = [
   { id: 'about', label: 'About' },
   { id: 'now', label: 'Now' },
-  { id: 'experience', label: 'Experience' },
+  { id: 'experience', label: 'Work' },
   { id: 'projects', label: 'Projects' },
-  { id: 'skills', label: 'Skills' },
+  { id: 'journey', label: 'Log' },
+  { id: 'skills', label: 'Stack' },
   { id: 'contact', label: 'Contact' },
 ];
 
-const skillIcons = { brain: Brain, server: Server, database: Database, cloud: Cloud, code: Code };
-
-const reveal = {
-  initial: { opacity: 0, y: 28 },
+const ease = [0.22, 1, 0.36, 1];
+const rise = {
+  initial: { opacity: 0, y: 40 },
   whileInView: { opacity: 1, y: 0 },
-  viewport: { once: true, margin: '-80px' },
-  transition: { duration: 0.6, ease: 'easeOut' },
+  viewport: { once: true, margin: '-60px' },
+  transition: { duration: 0.8, ease },
 };
+
+// ─────────────────────────── hooks ───────────────────────────
+const fmtIST = () =>
+  new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+
+function useISTClock() {
+  const [time, setTime] = useState(fmtIST);
+  useEffect(() => {
+    const id = setInterval(() => setTime(fmtIST()), 10000);
+    return () => clearInterval(id);
+  }, []);
+  return time;
+}
 
 // ─────────────────────────── APP ───────────────────────────
-const App = () => {
-  const [themeIndex, setThemeIndex] = useState(0);
-  const t = themes[themeIndex].colors;
+export default function App() {
+  const reduce = useReducedMotion();
+  const [accent, setAccent] = useState(ACCENTS[0]);
+  const [booted, setBooted] = useState(() => reduce || sessionStorage.getItem('booted') === '1');
+  const [askOpen, setAskOpen] = useState(false);
 
-  return (
-    <div
-      className="relative min-h-screen font-sans antialiased transition-colors duration-700 overflow-x-hidden selection:bg-[var(--accent)] selection:text-white"
-      style={{
-        backgroundColor: t.bg,
-        color: t.textMain,
-        '--bg-main': t.bg,
-        '--text-main': t.textMain,
-        '--text-muted': t.textMuted,
-        '--accent': t.accent,
-        '--accent-grad': t.accentGradient,
-        '--glass-bg': t.glassBg,
-        '--glass-border': t.glassBorder,
-        // Translucent variants (hex + alpha) because Tailwind 3 can't apply /opacity to CSS-variable colours
-        '--accent-a10': `${t.accent}1a`,
-        '--accent-a15': `${t.accent}26`,
-        '--accent-a30': `${t.accent}4d`,
-        '--accent-a40': `${t.accent}66`,
-        '--accent-a60': `${t.accent}99`,
-        '--accent-grad-a10': `${t.accentGradient}1a`,
-        '--accent-grad-a15': `${t.accentGradient}26`,
-        '--bg-main-a90': `${t.bg}e6`,
-        '--bg-main-a95': `${t.bg}f2`,
-      }}
-    >
-      {/* Background glows + grid */}
-      <div className="fixed -top-40 -left-40 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none transition-colors duration-1000" style={{ backgroundColor: t.glow1 }} />
-      <div className="fixed -bottom-48 -right-40 w-[640px] h-[640px] rounded-full blur-[130px] pointer-events-none transition-colors duration-1000" style={{ backgroundColor: t.glow2 }} />
-      <div
-        className="fixed inset-0 pointer-events-none opacity-[0.35]"
-        style={{
-          backgroundImage: `linear-gradient(${t.glassBorder} 1px, transparent 1px), linear-gradient(90deg, ${t.glassBorder} 1px, transparent 1px)`,
-          backgroundSize: '64px 64px',
-          maskImage: 'radial-gradient(ellipse at top, black 20%, transparent 70%)',
-          WebkitMaskImage: 'radial-gradient(ellipse at top, black 20%, transparent 70%)',
-        }}
-      />
-
-      <Navbar theme={themes[themeIndex]} onCycleTheme={() => setThemeIndex((i) => (i + 1) % themes.length)} />
-
-      <div className="relative z-10 max-w-6xl mx-auto px-6">
-        <Hero />
-        <QuoteBand />
-        <About />
-        <Now />
-        <Experience />
-        <Projects />
-        <Skills />
-        <Journey />
-        <Achievements />
-        <Contact />
-        <footer className="py-10 border-t border-[var(--glass-border)] text-center text-sm text-[var(--text-muted)]">
-          © {new Date().getFullYear()} {profile.name} · Built with React, Tailwind CSS &amp; Framer Motion
-        </footer>
-      </div>
-    </div>
-  );
-};
-
-// ─────────────────────────── NAVBAR ───────────────────────────
-const Navbar = ({ theme, onCycleTheme }) => {
-  const [open, setOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const finishBoot = useCallback(() => {
+    sessionStorage.setItem('booted', '1');
+    setBooted(true);
+  }, []);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20);
-    onScroll();
-    window.addEventListener('scroll', onScroll);
-    return () => window.removeEventListener('scroll', onScroll);
+    const onKey = (e) => {
+      const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+      if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) {
+        e.preventDefault();
+        setAskOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   return (
-    <nav className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${scrolled ? 'backdrop-blur-xl bg-[var(--glass-bg)] border-b border-[var(--glass-border)]' : ''}`}>
-      <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-        <a href="#top" className="font-bold text-lg tracking-tight">
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)]">SR</span>
-          <span className="text-[var(--text-muted)] font-normal">.dev</span>
-        </a>
+    <div style={{ '--acc': accent.hex }} className="relative min-h-screen bg-[#05060a] text-[#e7e9ee] overflow-x-clip">
+      <AnimatePresence>{!booted && <Boot key="boot" onDone={finishBoot} />}</AnimatePresence>
+      <Cursor />
+      <div className="grain" />
+      <ScrollProgress />
+      <Nav accent={accent} setAccent={setAccent} onAsk={() => setAskOpen(true)} />
 
-        <div className="hidden md:flex items-center gap-1">
-          {navLinks.map((l) => (
-            <a key={l.id} href={`#${l.id}`} className="px-3 py-2 rounded-lg text-sm text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--glass-bg)] transition-colors">
-              {l.label}
-            </a>
-          ))}
-        </div>
+      <Hero ready={booted} accent={accent.hex} onAsk={() => setAskOpen(true)} />
+      <Marquee />
+      <QuoteReveal />
+      <ModelCard />
+      <Now />
+      <Experience />
+      <Projects />
+      <TrainingLog />
+      <Toolkit />
+      <Leaderboard />
+      <Contact onAsk={() => setAskOpen(true)} />
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onCycleTheme}
-            title={`Theme: ${theme.name} (click to change)`}
-            aria-label="Change colour theme"
-            className="p-2.5 rounded-full bg-[var(--glass-bg)] border border-[var(--glass-border)] hover:scale-110 transition-transform"
-          >
-            {theme.isDark ? <Sun size={18} /> : <Palette size={18} />}
-          </button>
-          <button onClick={() => setOpen((o) => !o)} className="md:hidden p-2.5 rounded-full bg-[var(--glass-bg)] border border-[var(--glass-border)]" aria-label="Menu">
-            {open ? <X size={18} /> : <Menu size={18} />}
-          </button>
+      <AnimatePresence>{askOpen && <AskPalette key="ask" onClose={() => setAskOpen(false)} />}</AnimatePresence>
+    </div>
+  );
+}
+
+// ─────────────────────────── chrome ───────────────────────────
+function ScrollProgress() {
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, { stiffness: 120, damping: 30 });
+  return <motion.div style={{ scaleX }} className="fixed top-0 left-0 right-0 h-[2px] bg-acc origin-left z-[70]" />;
+}
+
+function Nav({ accent, setAccent, onAsk }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <nav className="fixed top-4 inset-x-0 z-50 px-4">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <a href="#top" className="h-11 px-4 rounded-full flex items-center gap-2 bg-black/40 backdrop-blur-xl border border-white/10 font-mono text-sm">
+            <span className="w-2 h-2 rounded-full bg-acc animate-pulse" />
+            shivam<span className="text-white/40">.rai</span>
+          </a>
+
+          <div className="hidden lg:flex h-11 px-1.5 items-center rounded-full bg-black/40 backdrop-blur-xl border border-white/10">
+            {NAV.map((l) => (
+              <a key={l.id} href={`#${l.id}`} className="px-3.5 py-1.5 rounded-full text-sm text-white/60 hover:text-[#05060a] hover:bg-[var(--acc)] transition-colors">
+                {l.label}
+              </a>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex h-11 px-3 items-center gap-2 rounded-full bg-black/40 backdrop-blur-xl border border-white/10" title="Accent colour">
+              {ACCENTS.map((a) => (
+                <button
+                  key={a.name}
+                  aria-label={`${a.name} accent`}
+                  onClick={() => setAccent(a)}
+                  className="w-3.5 h-3.5 rounded-full transition-transform hover:scale-125"
+                  style={{ background: a.hex, outline: accent.name === a.name ? `2px solid ${a.hex}` : 'none', outlineOffset: 3 }}
+                />
+              ))}
+            </div>
+            <button onClick={onAsk} className="h-11 px-4 rounded-full flex items-center gap-2 bg-acc text-[#05060a] font-medium text-sm hover:opacity-90 transition-opacity">
+              <Search size={15} /> <span className="hidden sm:inline">Ask</span>
+              <kbd className="hidden md:inline-flex items-center gap-0.5 font-mono text-[10px] bg-black/15 rounded px-1.5 py-0.5"><Command size={10} />K</kbd>
+            </button>
+            <button onClick={() => setOpen(true)} className="lg:hidden h-11 w-11 rounded-full flex items-center justify-center bg-black/40 backdrop-blur-xl border border-white/10" aria-label="Open menu">
+              <Menu size={18} />
+            </button>
+          </div>
         </div>
-      </div>
+      </nav>
 
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-            className="md:hidden overflow-hidden backdrop-blur-xl bg-[var(--bg-main-a90)] border-b border-[var(--glass-border)]"
+            className="fixed inset-0 z-[80] bg-[#05060a] flex flex-col px-6 pt-6 pb-10"
+            initial={{ clipPath: 'circle(0% at 100% 0%)' }}
+            animate={{ clipPath: 'circle(150% at 100% 0%)' }}
+            exit={{ clipPath: 'circle(0% at 100% 0%)' }}
+            transition={{ duration: 0.6, ease }}
           >
-            <div className="px-6 py-3 flex flex-col">
-              {navLinks.map((l) => (
-                <a key={l.id} href={`#${l.id}`} onClick={() => setOpen(false)} className="py-2.5 text-[var(--text-muted)] hover:text-[var(--text-main)]">
-                  {l.label}
-                </a>
+            <button onClick={() => setOpen(false)} className="self-end h-11 w-11 rounded-full flex items-center justify-center border border-white/15" aria-label="Close menu">
+              <X size={18} />
+            </button>
+            <div className="mt-10 flex flex-col gap-2">
+              {NAV.map((l, i) => (
+                <motion.a
+                  key={l.id}
+                  href={`#${l.id}`}
+                  onClick={() => setOpen(false)}
+                  initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.15 + i * 0.05 }}
+                  className="text-5xl font-semibold tracking-tight flex items-baseline gap-4"
+                >
+                  <span className="font-mono text-sm text-acc">0{i + 1}</span>{l.label}
+                </motion.a>
+              ))}
+            </div>
+            <div className="mt-auto flex gap-3">
+              {ACCENTS.map((a) => (
+                <button key={a.name} onClick={() => setAccent(a)} className="px-3 py-1.5 rounded-full text-xs font-mono border border-white/15 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ background: a.hex }} />{a.name}
+                </button>
               ))}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-    </nav>
+    </>
   );
-};
+}
+
+// ─────────────────────────── shared ───────────────────────────
+function SectionHead({ n, label, children, sub }) {
+  return (
+    <div className="mb-14 md:mb-20">
+      <motion.div {...rise} className="flex items-center gap-4 font-mono text-xs uppercase tracking-[0.25em] text-white/45">
+        <span className="text-acc">{n}</span>
+        <span className="h-px w-12 bg-white/20" />
+        {label}
+      </motion.div>
+      <motion.h2 {...rise} transition={{ ...rise.transition, delay: 0.05 }} className="mt-5 text-5xl md:text-7xl lg:text-8xl font-semibold tracking-[-0.04em] leading-[0.92]">
+        {children}
+      </motion.h2>
+      {sub && <motion.p {...rise} transition={{ ...rise.transition, delay: 0.1 }} className="mt-6 max-w-2xl text-lg text-white/55">{sub}</motion.p>}
+    </div>
+  );
+}
+
+const Em = ({ children }) => <em className="font-serif italic font-normal text-acc tracking-normal">{children}</em>;
+
+function Section({ id, children, className = '' }) {
+  return (
+    <section id={id} className={`relative max-w-7xl mx-auto px-5 md:px-8 py-24 md:py-36 scroll-mt-10 ${className}`}>
+      {children}
+    </section>
+  );
+}
+
+function Tags({ items, className = '' }) {
+  return (
+    <div className={`flex flex-wrap gap-1.5 ${className}`}>
+      {items.map((t) => (
+        <span key={t} className="font-mono text-[11px] px-2 py-1 rounded-md border border-white/10 text-white/55">{t}</span>
+      ))}
+    </div>
+  );
+}
+
+function CountUp({ value }) {
+  const m = value.match(/^([^0-9]*)([0-9]*\.?[0-9]+)(.*)$/);
+  const ref = useRef(null);
+  const inView = useInView(ref, { once: true });
+  const target = m ? parseFloat(m[2]) : 0;
+  const decimals = m ? (m[2].split('.')[1] || '').length : 0;
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (!inView || !target) return;
+    let raf;
+    const start = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / 1500);
+      setV(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [inView, target]);
+  if (!m) return <span>{value}</span>;
+  return <span ref={ref}>{m[1]}{v.toFixed(decimals)}{m[3]}</span>;
+}
+
+function Spotlight({ className = '', children }) {
+  const onMove = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+    e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+  };
+  return <div onMouseMove={onMove} className={`spotlight ${className}`}>{children}</div>;
+}
 
 // ─────────────────────────── HERO ───────────────────────────
-const Hero = () => (
-  <header id="top" className="pt-32 md:pt-40 pb-20 grid lg:grid-cols-[1.25fr_1fr] gap-12 items-center">
-    <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8 }}>
-      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--glass-bg)] border border-[var(--glass-border)] text-[var(--accent)] text-xs font-medium tracking-wide mb-6 backdrop-blur-sm">
-        <span className="relative flex h-2 w-2">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--accent)] opacity-75" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--accent)]" />
-        </span>
-        AI/ML Engineer Intern @ Oolka · IIT Roorkee
-      </div>
-
-      <h1 className="text-5xl md:text-7xl font-bold tracking-tight leading-[1.05] mb-6">
-        Hi, I'm{' '}
-        <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)]">
-          {profile.name}
-        </span>
-      </h1>
-
-      <h2 className="text-xl md:text-2xl font-light text-[var(--text-muted)] max-w-2xl leading-relaxed">
-        I build <Hl>AI systems that remember</Hl>, <Hl>pipelines that don't break</Hl>, and{' '}
-        <Hl>models chosen by benchmarks</Hl>, not guesswork.
-      </h2>
-
-      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[var(--text-muted)]">
-        <span className="inline-flex items-center gap-1.5"><MapPin size={15} /> {profile.location}</span>
-        <span className="inline-flex items-center gap-1.5"><Layers size={15} /> {profile.tagline}</span>
-      </div>
-
-      <div className="mt-10 flex flex-wrap gap-3">
-        <a href="#projects" className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-medium text-white bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)] hover:opacity-90 transition-opacity">
-          View my work <ArrowRight size={18} />
-        </a>
-        <SocialButton href={profile.github} icon={<Github size={18} />} label="GitHub" />
-        <SocialButton href={profile.linkedin} icon={<Linkedin size={18} />} label="LinkedIn" />
-        <SocialButton href={`mailto:${profile.email}`} icon={<Mail size={18} />} label="Email" />
-      </div>
-    </motion.div>
-
-    {/* Currently building card */}
-    <motion.a
-      href="#now"
-      initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.8, delay: 0.2 }}
-      className="relative block rounded-2xl p-[1px] bg-gradient-to-br from-[var(--accent)] via-transparent to-[var(--accent-grad)] group"
-    >
-      <div className="rounded-2xl p-6 bg-[var(--bg-main-a95)] backdrop-blur-xl h-full">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex gap-1.5">
-            <span className="w-3 h-3 rounded-full bg-red-400/80" />
-            <span className="w-3 h-3 rounded-full bg-yellow-400/80" />
-            <span className="w-3 h-3 rounded-full bg-green-400/80" />
-          </div>
-          <span className="text-xs font-mono text-[var(--text-muted)]">now.yaml</span>
-        </div>
-        <pre className="font-mono text-[13px] leading-6 whitespace-pre-wrap text-[var(--text-muted)]">
-<span className="text-[var(--accent)]">currently_building</span>:{'\n'}
-{'  '}<span className="text-[var(--accent-grad)]">focus</span>: <span className="text-[var(--text-main)]">"AI architecture"</span>{'\n'}
-{'  '}<span className="text-[var(--accent-grad)]">areas</span>:{'\n'}
-{'    '}- <span className="text-[var(--text-main)]">agent memory layers</span>{'\n'}
-{'    '}- <span className="text-[var(--text-main)]">retrieval + reranking</span>{'\n'}
-{'    '}- <span className="text-[var(--text-main)]">evaluation harnesses</span>{'\n'}
-{'  '}<span className="text-[var(--accent-grad)]">metrics</span>: [<span className="text-[var(--text-main)]">nDCG@10, recall, abstention, p95</span>]{'\n'}
-{'  '}<span className="text-[var(--accent-grad)]">rule</span>: <span className="text-[var(--text-main)]">"benchmark first, then choose"</span>
-        </pre>
-        <div className="mt-5 inline-flex items-center gap-1.5 text-sm text-[var(--accent)] group-hover:gap-2.5 transition-all">
-          See what I'm working on <ArrowRight size={15} />
-        </div>
-      </div>
-    </motion.a>
-  </header>
-);
-
-const Hl = ({ children }) => <span className="text-[var(--text-main)] font-medium">{children}</span>;
-
-// ─────────────────────────── QUOTE ───────────────────────────
-const QuoteBand = () => (
-  <motion.section {...reveal} className="relative my-8 rounded-3xl p-8 md:p-12 bg-[var(--glass-bg)] border border-[var(--glass-border)] overflow-hidden">
-    <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-[var(--accent)] to-[var(--accent-grad)]" />
-    <Quote size={44} className="text-[var(--accent)] opacity-40 mb-4" />
-    <blockquote className="text-2xl md:text-4xl font-semibold tracking-tight leading-snug">
-      “{quote.text}”
-    </blockquote>
-    <div className="mt-5 flex flex-col md:flex-row md:items-center gap-2 md:gap-4 text-[var(--text-muted)]">
-      <span className="font-medium text-[var(--accent)]">— {quote.author}</span>
-      <span className="hidden md:inline opacity-40">|</span>
-      <span className="italic">{quote.note}</span>
-    </div>
-  </motion.section>
-);
-
-// ─────────────────────────── ABOUT ───────────────────────────
-const About = () => (
-  <Section id="about" icon={<Sparkles size={22} />} eyebrow="About me" title="Engineer first, model-picker second">
-    <div className="grid lg:grid-cols-[1.3fr_1fr] gap-8">
-      <motion.div {...reveal} className="space-y-5 text-lg leading-relaxed text-[var(--text-muted)]">
-        <p>{profile.intro}</p>
-        <p>
-          At <Hl>Oolka</Hl> I've shipped a Google Sheets → data warehouse product end to end, a GPU embeddings API, and the
-          benchmarks that decided which models go to production. Before that, at <Hl>HelloAgentic AI</Hl>, I built
-          multi-agent pipelines and a model router that cut LLM costs by about 30%.
-        </p>
-        <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--glass-bg)] border border-[var(--glass-border)]">
-          <GraduationCap size={22} className="text-[var(--accent)] shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold text-[var(--text-main)]">{education.school}</div>
-            <div className="text-sm">{education.degree} · {education.period}</div>
-          </div>
-        </div>
-      </motion.div>
-
-      <div className="grid grid-cols-2 gap-4">
-        {stats.map((s, i) => (
-          <motion.div
-            key={s.label}
-            {...reveal}
-            transition={{ duration: 0.5, delay: i * 0.06 }}
-            className="p-5 rounded-2xl bg-[var(--glass-bg)] border border-[var(--glass-border)] hover:border-[var(--accent)] transition-colors"
-          >
-            <div className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)]">
-              {s.value}
-            </div>
-            <div className="mt-1 text-xs leading-snug text-[var(--text-muted)]">{s.label}</div>
-          </motion.div>
-        ))}
-      </div>
-    </div>
-  </Section>
-);
-
-// ─────────────────────────── NOW ───────────────────────────
-const Now = () => (
-  <Section id="now" icon={<Rocket size={22} />} eyebrow="Currently working on" title={currentlyBuilding.title}>
-    <motion.p {...reveal} className="text-lg text-[var(--text-muted)] max-w-3xl -mt-4 mb-10">
-      {currentlyBuilding.summary}
-    </motion.p>
-    <div className="grid md:grid-cols-3 gap-5">
-      {currentlyBuilding.items.map((item, i) => {
-        const Icon = [Brain, Gauge, Server][i % 3];
-        return (
-          <motion.div
-            key={item.label}
-            {...reveal}
-            transition={{ duration: 0.5, delay: i * 0.1 }}
-            className="relative p-6 rounded-2xl bg-[var(--glass-bg)] border border-[var(--glass-border)] overflow-hidden group hover:border-[var(--accent)] transition-colors"
-          >
-            <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-gradient-to-br from-[var(--accent)] to-[var(--accent-grad)] opacity-10 group-hover:opacity-20 blur-2xl transition-opacity" />
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-gradient-to-br from-[var(--accent)] to-[var(--accent-grad)] text-white mb-4">
-              <Icon size={22} />
-            </div>
-            <h4 className="font-semibold text-lg mb-2">{item.label}</h4>
-            <p className="text-sm leading-relaxed text-[var(--text-muted)]">{item.text}</p>
-          </motion.div>
-        );
-      })}
-    </div>
-  </Section>
-);
-
-// ─────────────────────────── EXPERIENCE ───────────────────────────
-const Experience = () => (
-  <Section id="experience" icon={<Briefcase size={22} />} eyebrow="Experience" title="Where I've worked">
-    <div className="relative">
-      <div className="absolute left-[11px] top-2 bottom-2 w-px bg-gradient-to-b from-[var(--accent)] via-[var(--accent-grad)] to-transparent" />
-      <div className="space-y-12">
-        {experience.map((job) => (
-          <motion.div key={job.company} {...reveal} className="relative pl-10">
-            <span className="absolute left-0 top-1.5 w-[23px] h-[23px] rounded-full border-4 border-[var(--bg-main)] bg-gradient-to-br from-[var(--accent)] to-[var(--accent-grad)]" />
-            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
-              <h3 className="text-2xl font-bold">
-                {job.role} <span className="text-[var(--accent)]">@ {job.company}</span>
-              </h3>
-              <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-                {job.current && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/15 text-green-500 border border-green-500/30">Current</span>
-                )}
-                {job.period} · {job.location}
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-4">
-              {job.projects.map((p) => (
-                <div key={p.name} className="p-6 rounded-2xl bg-[var(--glass-bg)] border border-[var(--glass-border)] hover:border-[var(--accent-a60)] transition-colors">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-                    <h4 className="font-semibold text-lg">{p.name}</h4>
-                    {p.period && <span className="text-xs font-mono text-[var(--text-muted)]">{p.period}</span>}
-                  </div>
-                  <ul className="space-y-2.5">
-                    {p.points.map((pt, i) => (
-                      <li key={i} className="flex gap-3 text-[15px] leading-relaxed text-[var(--text-muted)]">
-                        <span className="mt-2.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />
-                        <span>{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <TagList tags={p.tags} className="mt-4" />
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        ))}
-      </div>
-    </div>
-  </Section>
-);
-
-// ─────────────────────────── PROJECTS ───────────────────────────
-const Projects = () => {
-  const [filter, setFilter] = useState('All');
-  const shown = projects.filter((p) => filter === 'All' || p.category === filter);
+function Hero({ ready, accent, onAsk }) {
+  const time = useISTClock();
+  const ref = useRef(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
+  const y = useTransform(scrollYProgress, [0, 1], [0, 160]);
+  const fade = useTransform(scrollYProgress, [0, 0.8], [1, 0]);
 
   return (
-    <Section id="projects" icon={<Code size={22} />} eyebrow="Projects" title="Things I've built">
-      <div className="flex flex-wrap gap-2 mb-8 -mt-2">
-        {projectCategories.map((c) => (
-          <button
-            key={c}
-            onClick={() => setFilter(c)}
-            className={`px-4 py-2 rounded-full text-sm font-medium border transition-all ${
-              filter === c
-                ? 'text-white border-transparent bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)]'
-                : 'text-[var(--text-muted)] border-[var(--glass-border)] bg-[var(--glass-bg)] hover:text-[var(--text-main)]'
-            }`}
-          >
-            {c}
-          </button>
-        ))}
+    <section id="top" ref={ref} className="relative h-[100svh] min-h-[700px] overflow-hidden">
+      <EmbeddingField accent={accent} />
+      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_30%,#05060a_85%)]" />
+      <div className="absolute inset-x-0 bottom-0 h-1/2 pointer-events-none bg-gradient-to-t from-[#05060a] via-[#05060a]/80 to-transparent" />
+
+      <div className="hidden md:block absolute top-24 right-8 z-10 font-mono text-[11px] text-white/40 text-right leading-relaxed pointer-events-none">
+        fig. 01: embedding space<br />
+        <span className="text-white/60">move your cursor: it's the query vector.</span><br />
+        nearest neighbours light up.
       </div>
 
-      <motion.div layout className="grid md:grid-cols-2 gap-5">
-        <AnimatePresence mode="popLayout">
-          {shown.map((p) => (
-            <ProjectCard key={p.title} project={p} />
-          ))}
-        </AnimatePresence>
-      </motion.div>
+      <motion.div style={{ y, opacity: fade }} className="relative z-10 h-full max-w-7xl mx-auto px-5 md:px-8 flex flex-col justify-end pb-8 md:pb-10 pointer-events-none">
+        <motion.div
+          initial={{ opacity: 0 }} animate={ready ? { opacity: 1 } : {}} transition={{ delay: 0.2 }}
+          className="inline-flex self-start items-center gap-2 font-mono text-[11px] md:text-xs px-3 py-1.5 rounded-full border border-white/10 bg-black/40 backdrop-blur mb-6"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-acc" /> AI/ML Engineer @ Oolka · IIT Roorkee ’26
+        </motion.div>
 
-      <div className="mt-10 text-center">
-        <a href={profile.github} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-[var(--accent)] hover:gap-3 transition-all font-medium">
-          More on GitHub <ArrowUpRight size={18} />
-        </a>
+        <h1 className="font-semibold tracking-[-0.06em] leading-[0.8] text-[19vw] md:text-[13.5vw] select-none" aria-label={profile.name}>
+          {['SHIVAM', 'RAI'].map((word, wi) => (
+            <span key={word} className="block overflow-hidden pb-[0.04em]">
+              {word.split('').map((ch, i) => (
+                <motion.span
+                  key={i}
+                  className={`inline-block ${wi === 1 ? 'text-outline' : ''}`}
+                  initial={{ y: '105%' }}
+                  animate={ready ? { y: 0 } : {}}
+                  transition={{ duration: 0.9, ease, delay: 0.1 + wi * 0.12 + i * 0.035 }}
+                >
+                  {ch}
+                </motion.span>
+              ))}
+              {wi === 1 && (
+                <motion.span className="inline-block text-acc" initial={{ scale: 0 }} animate={ready ? { scale: 1 } : {}} transition={{ delay: 0.9, type: 'spring' }}>.</motion.span>
+              )}
+            </span>
+          ))}
+        </h1>
+
+        <motion.div
+          initial={{ opacity: 0, y: 20 }} animate={ready ? { opacity: 1, y: 0 } : {}} transition={{ delay: 0.75, duration: 0.8, ease }}
+          className="mt-8 grid md:grid-cols-12 gap-6 md:gap-8 items-end"
+        >
+          <p className="md:col-span-5 text-2xl md:text-[2rem] leading-[1.15] tracking-tight">
+            I engineer AI that <Em>remembers</Em>, and the evals that prove it.
+          </p>
+
+          <button
+            onClick={onAsk}
+            className="pointer-events-auto md:col-span-4 group flex items-center gap-3 h-14 px-5 rounded-2xl border border-white/15 bg-black/50 backdrop-blur-xl hover:border-[var(--acc)] transition-colors text-left"
+          >
+            <Search size={18} className="text-acc shrink-0" />
+            <span className="flex-1 text-white/45 group-hover:text-white/70 transition-colors truncate">Ask my portfolio anything…</span>
+            <kbd className="hidden md:inline font-mono text-[10px] text-white/40 border border-white/15 rounded px-1.5 py-0.5">⌘K</kbd>
+          </button>
+
+          <div className="md:col-span-3 grid grid-cols-2 gap-4 font-mono text-[11px] uppercase tracking-wider text-white/45">
+            <div>
+              <div className="text-white/25">Local time</div>
+              <div className="text-white/80 mt-1">BLR {time} IST</div>
+            </div>
+            <div>
+              <div className="text-white/25">Focus</div>
+              <div className="text-white/80 mt-1">Memory &amp; evals</div>
+            </div>
+          </div>
+        </motion.div>
+
+        <motion.a
+          href="#about"
+          initial={{ opacity: 0 }} animate={ready ? { opacity: 1 } : {}} transition={{ delay: 1.2 }}
+          className="pointer-events-auto mt-8 self-start inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-white/40 hover:text-acc transition-colors"
+        >
+          <motion.span animate={{ y: [0, 4, 0] }} transition={{ repeat: Infinity, duration: 1.6 }}><ArrowDown size={14} /></motion.span>
+          scroll to explore
+        </motion.a>
+      </motion.div>
+    </section>
+  );
+}
+
+// ─────────────────────────── MARQUEE ───────────────────────────
+const ROW_A = ['RAG', 'Embeddings', 'Rerankers', 'nDCG@10', 'llama.cpp', 'GGUF', 'Multi-agent', 'Voice agents', 'Graph-RAG', 'PyTorch'];
+const ROW_B = ['Spring Boot', 'FastAPI', 'Kafka', 'Airflow', 'Redshift', 'PostgreSQL', 'AWS EC2', 'Docker', 'nginx', 'Next.js'];
+
+function MarqueeRow({ items, rev }) {
+  return (
+    <div className="overflow-hidden">
+      <div className={`marquee ${rev ? 'marquee-rev' : ''}`}>
+        {[...items, ...items].map((w, i) => (
+          <span key={i} className="flex items-center gap-8 pr-8 text-3xl md:text-5xl font-semibold tracking-tight whitespace-nowrap">
+            <span className={i % 2 ? 'text-outline' : ''}>{w}</span>
+            <span className="text-acc text-xl">✦</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Marquee() {
+  return (
+    <div className="relative py-10 md:py-14 border-y border-white/10 -rotate-[1.5deg] scale-[1.03] bg-[#07080d] space-y-4">
+      <MarqueeRow items={ROW_A} />
+      <MarqueeRow items={ROW_B} rev />
+    </div>
+  );
+}
+
+// ─────────────────────────── QUOTE ───────────────────────────
+function Word({ children, progress, range }) {
+  const opacity = useTransform(progress, range, [0.12, 1]);
+  const blur = useTransform(progress, range, ['blur(6px)', 'blur(0px)']);
+  return <motion.span style={{ opacity, filter: blur }} className="inline-block mr-[0.25em]">{children}</motion.span>;
+}
+
+function QuoteReveal() {
+  const ref = useRef(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.45'] });
+  const words = quote.text.split(' ');
+  return (
+    <Section className="!py-32 md:!py-48">
+      <div ref={ref} className="max-w-5xl">
+        <div className="font-mono text-xs uppercase tracking-[0.25em] text-white/40 mb-8">// a rule I build by</div>
+        <p className="font-serif text-[2.6rem] md:text-7xl lg:text-[5.5rem] leading-[1.02] tracking-tight">
+          <span className="text-acc">“</span>
+          {words.map((w, i) => (
+            <Word key={i} progress={scrollYProgress} range={[i / words.length, (i + 1) / words.length]}>{w}</Word>
+          ))}
+          <span className="text-acc">”</span>
+        </p>
+        <motion.div {...rise} className="mt-10 flex flex-wrap items-center gap-4 font-mono text-sm">
+          <span className="h-px w-10 bg-acc" />
+          <span className="text-white/80">{quote.author}</span>
+          <span className="text-white/35">·</span>
+          <span className="text-white/45">{quote.note}</span>
+        </motion.div>
       </div>
     </Section>
   );
-};
+}
 
-const ProjectCard = ({ project: p }) => (
-  <motion.article
-    layout
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    exit={{ opacity: 0, scale: 0.95 }}
-    transition={{ duration: 0.3 }}
-    whileHover={{ y: -5 }}
-    className="relative flex flex-col p-6 rounded-2xl bg-[var(--glass-bg)] backdrop-blur-md border border-[var(--glass-border)] hover:border-[var(--accent)] transition-colors group overflow-hidden"
-  >
-    <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-
-    <div className="flex items-start justify-between gap-4 mb-4">
-      <span className="text-xs font-medium uppercase tracking-wider text-[var(--accent-grad)]">{p.category}</span>
-      {p.featured && (
-        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-[var(--accent-a40)] text-[var(--accent)]">
-          Featured
-        </span>
-      )}
-    </div>
-
-    <h3 className="text-xl font-bold mb-2 group-hover:text-[var(--accent)] transition-colors">{p.title}</h3>
-    <p className="text-sm leading-relaxed text-[var(--text-muted)] mb-4 flex-1">{p.description}</p>
-
-    <div className="inline-flex self-start items-center gap-1.5 mb-4 px-3 py-1 rounded-lg text-xs font-semibold text-[var(--accent)] bg-[var(--accent-a10)]">
-      <Gauge size={14} /> {p.metric}
-    </div>
-
-    <TagList tags={p.tags} />
-
-    <div className="mt-5 pt-4 border-t border-[var(--glass-border)] flex gap-4 text-sm">
-      <a href={p.github} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors">
-        <Github size={16} /> Code
-      </a>
-      {p.live && (
-        <a href={p.live} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors">
-          <ExternalLink size={16} /> Live demo
-        </a>
-      )}
-    </div>
-  </motion.article>
+// ─────────────────────────── ABOUT: MODEL CARD ───────────────────────────
+const CardField = ({ k, children }) => (
+  <div>
+    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-acc mb-2">{k}</div>
+    {children}
+  </div>
 );
 
-// ─────────────────────────── SKILLS ───────────────────────────
-const Skills = () => (
-  <Section id="skills" icon={<Layers size={22} />} eyebrow="Skills" title="My toolkit">
-    <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-      {skills.map((g, i) => {
-        const Icon = skillIcons[g.icon] || Code;
-        return (
-          <motion.div
-            key={g.group}
-            {...reveal}
-            transition={{ duration: 0.5, delay: i * 0.06 }}
-            className={`p-6 rounded-2xl bg-[var(--glass-bg)] border border-[var(--glass-border)] hover:border-[var(--accent-a60)] transition-colors ${i === 0 ? 'lg:row-span-2' : ''}`}
-          >
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 rounded-lg bg-[var(--accent-a10)] text-[var(--accent)]"><Icon size={20} /></div>
-              <h4 className="font-semibold text-lg">{g.group}</h4>
+function ModelCard() {
+  const tags = ['rag', 'embeddings', 'retrieval-evals', 'llm-inference', 'data-pipelines', 'spring-boot', 'airflow', 'aws'];
+  return (
+    <Section id="about">
+      <SectionHead n="01" label="About">Model card: <Em>shivam-rai</Em></SectionHead>
+
+      <div className="grid lg:grid-cols-12 gap-6">
+        <motion.div {...rise} className="lg:col-span-7 rounded-3xl border border-white/10 bg-white/[0.02] overflow-hidden">
+          <div className="px-6 md:px-8 py-5 border-b border-white/10 flex flex-wrap items-center gap-3">
+            <span className="font-mono text-sm"><span className="text-white/40">shivamrai009 /</span> shivam-rai</span>
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-acc text-[#05060a] font-semibold">v2026</span>
+            <span className="ml-auto font-mono text-[11px] text-white/35">updated Dec 2026</span>
+          </div>
+          <div className="p-6 md:p-8 space-y-7">
+            <div className="flex flex-wrap gap-1.5">
+              {tags.map((t) => <span key={t} className="font-mono text-[11px] px-2 py-1 rounded-md bg-white/[0.04] border border-white/10 text-white/60">#{t}</span>)}
             </div>
-            <TagList tags={g.items} large />
-          </motion.div>
-        );
-      })}
-    </div>
-  </Section>
-);
+            <CardField k="Model description">
+              <p className="text-lg leading-relaxed text-white/75">{profile.intro}</p>
+            </CardField>
+            <CardField k="Fine-tuned at">
+              <p className="leading-relaxed text-white/65">
+                <b className="text-white font-medium">Oolka</b>: shipped a Sheets → warehouse product, a GPU embeddings API and the benchmarks that chose production models.{' '}
+                <b className="text-white font-medium">HelloAgentic AI</b>: multi-agent pipelines and a router that cut LLM cost by ~30%.
+              </p>
+            </CardField>
+            <div className="grid sm:grid-cols-2 gap-6">
+              <CardField k="Pre-training">
+                <p className="text-white/80">{education.school}</p>
+                <p className="text-sm text-white/45 mt-1">{education.degree} · {education.period}</p>
+              </CardField>
+              <CardField k="Intended use">
+                <p className="text-white/80">RAG &amp; AI memory, retrieval evals, LLM inference, data pipelines, backend services.</p>
+              </CardField>
+            </div>
+          </div>
+        </motion.div>
 
-// ─────────────────────────── JOURNEY ───────────────────────────
-const Journey = () => (
-  <Section id="journey" icon={<Lightbulb size={22} />} eyebrow="Learning journey" title="What I've learnt so far">
-    <div className="grid lg:grid-cols-[1.4fr_1fr] gap-10">
-      <div className="relative">
-        <div className="absolute left-[38px] top-3 bottom-3 w-px bg-[var(--glass-border)]" />
-        <div className="space-y-6">
-          {journey.map((j, i) => (
-            <motion.div key={j.title} {...reveal} transition={{ duration: 0.5, delay: i * 0.05 }} className="relative flex gap-5">
-              <div className={`relative z-10 shrink-0 w-[78px] text-center text-xs font-bold py-1.5 rounded-full border ${
-                j.year === 'Now'
-                  ? 'text-white border-transparent bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)]'
-                  : 'text-[var(--accent)] border-[var(--glass-border)] bg-[var(--bg-main)]'
-              }`}>
-                {j.year}
+        <motion.div {...rise} transition={{ ...rise.transition, delay: 0.1 }} className="lg:col-span-5 rounded-3xl border border-white/10 bg-white/[0.02] overflow-hidden flex flex-col">
+          <div className="px-6 md:px-8 py-5 border-b border-white/10 font-mono text-xs uppercase tracking-[0.2em] text-white/45">Evaluation results</div>
+          <div className="flex-1 divide-y divide-white/10">
+            {stats.map((s) => (
+              <div key={s.label} className="px-6 md:px-8 py-4 flex items-center justify-between gap-6 group hover:bg-white/[0.02] transition-colors">
+                <span className="text-sm text-white/55 group-hover:text-white/80 transition-colors">{s.label}</span>
+                <span className="font-mono text-2xl md:text-3xl font-semibold text-acc tabular-nums shrink-0"><CountUp value={s.value} /></span>
               </div>
-              <div>
-                <div className="font-semibold">{j.title}</div>
-                <div className="text-sm text-[var(--text-muted)] leading-relaxed">{j.text}</div>
+            ))}
+          </div>
+        </motion.div>
+      </div>
+    </Section>
+  );
+}
+
+// ─────────────────────────── NOW ───────────────────────────
+const NOW_STEPS = [
+  ['store()', 'decide what an agent should remember'],
+  ['retrieve()', 'dense + rerank, top-k'],
+  ['abstain()', 'reject queries memory cannot answer'],
+  ['eval()', 'nDCG@10 · recall · p95 · storage'],
+];
+
+function Now() {
+  const [step, setStep] = useState(0);
+  const ref = useRef(null);
+  const inView = useInView(ref);
+  useEffect(() => {
+    if (!inView) return;
+    const id = setInterval(() => setStep((s) => (s + 1) % NOW_STEPS.length), 1400);
+    return () => clearInterval(id);
+  }, [inView]);
+
+  return (
+    <Section id="now">
+      <SectionHead n="02" label="Currently working on" sub={currentlyBuilding.summary}>
+        AI architecture:<br />memory &amp; <Em>evals</Em>
+      </SectionHead>
+
+      <div className="grid lg:grid-cols-12 gap-6">
+        <motion.div ref={ref} {...rise} className="lg:col-span-5 rounded-3xl border border-white/10 bg-[#07080d] p-6 md:p-8 font-mono text-sm">
+          <div className="flex items-center justify-between mb-6">
+            <span className="text-white/40 text-xs">run: memory-evals / active</span>
+            <span className="flex items-center gap-2 text-xs text-acc"><span className="w-2 h-2 rounded-full bg-acc animate-ping" />training</span>
+          </div>
+          <div className="space-y-3">
+            {NOW_STEPS.map(([fn, desc], i) => (
+              <div key={fn} className={`flex gap-3 transition-all duration-500 ${i === step ? 'opacity-100 translate-x-1' : 'opacity-35'}`}>
+                <span className="text-white/30">{String(i + 1).padStart(2, '0')}</span>
+                <span className={i === step ? 'text-acc' : 'text-white/70'}>{fn}</span>
+                <span className="text-white/50 hidden sm:inline">→ {desc}</span>
               </div>
+            ))}
+          </div>
+          <div className="mt-8">
+            <div className="flex justify-between text-[11px] text-white/35 mb-2"><span>progress</span><span>step {step + 1}/{NOW_STEPS.length}</span></div>
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <motion.div className="h-full bg-acc" animate={{ width: `${((step + 1) / NOW_STEPS.length) * 100}%` }} transition={{ duration: 0.6, ease }} />
+            </div>
+          </div>
+        </motion.div>
+
+        <div className="lg:col-span-7 grid gap-4">
+          {currentlyBuilding.items.map((it, i) => (
+            <motion.div key={it.label} {...rise} transition={{ ...rise.transition, delay: i * 0.08 }}>
+              <Spotlight className="rounded-3xl border border-white/10 bg-white/[0.02] p-6 md:p-7 flex gap-5 hover:border-white/20 transition-colors h-full">
+                <span className="font-serif italic text-4xl text-acc leading-none">{i + 1}</span>
+                <div>
+                  <h3 className="text-xl font-semibold mb-1.5">{it.label}</h3>
+                  <p className="text-white/55 leading-relaxed">{it.text}</p>
+                </div>
+              </Spotlight>
             </motion.div>
           ))}
         </div>
       </div>
+    </Section>
+  );
+}
 
-      <motion.div {...reveal} className="p-6 rounded-2xl border border-[var(--accent-a30)] bg-gradient-to-br from-[var(--accent-a10)] to-[var(--accent-grad-a10)] self-start">
-        <div className="flex items-center gap-2 mb-4 text-[var(--accent)] font-semibold">
-          <Lightbulb size={18} /> Lessons that stuck
+// ─────────────────────────── EXPERIENCE ───────────────────────────
+function Experience() {
+  return (
+    <Section id="experience">
+      <SectionHead n="03" label="Experience">Where I've <Em>shipped</Em></SectionHead>
+      <div className="space-y-24">
+        {experience.map((job) => (
+          <div key={job.company} className="grid lg:grid-cols-12 gap-8 lg:gap-12">
+            <div className="lg:col-span-4">
+              <div className="lg:sticky lg:top-28">
+                <motion.h3 {...rise} className="text-5xl md:text-6xl font-semibold tracking-[-0.04em]">{job.company}</motion.h3>
+                <motion.div {...rise} className="mt-4 space-y-1.5">
+                  <div className="text-lg text-white/80">{job.role}</div>
+                  <div className="font-mono text-xs text-white/45">{job.period} · {job.location}</div>
+                  {job.current && (
+                    <div className="inline-flex items-center gap-2 mt-3 font-mono text-[11px] px-2.5 py-1 rounded-full bg-acc-soft text-acc border border-acc-soft">
+                      <span className="w-1.5 h-1.5 rounded-full bg-acc animate-pulse" /> current
+                    </div>
+                  )}
+                </motion.div>
+              </div>
+            </div>
+            <div className="lg:col-span-8 space-y-4">
+              {job.projects.map((p, i) => (
+                <motion.div key={p.name} {...rise}>
+                  <Spotlight className="rounded-3xl border border-white/10 bg-white/[0.02] p-6 md:p-8 hover:border-white/20 transition-colors">
+                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+                      <span className="font-mono text-xs text-acc">{String(i + 1).padStart(2, '0')}</span>
+                      <h4 className="text-xl md:text-2xl font-semibold tracking-tight flex-1">{p.name}</h4>
+                      {p.period && <span className="font-mono text-[11px] text-white/40">{p.period}</span>}
+                    </div>
+                    <ul className="space-y-3">
+                      {p.points.map((pt, j) => (
+                        <li key={j} className="flex gap-3 text-[15px] leading-relaxed text-white/60">
+                          <span className="text-acc mt-[3px] text-xs">▸</span>
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Tags items={p.tags} className="mt-5" />
+                  </Spotlight>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ─────────────────────────── PROJECTS ───────────────────────────
+function ProjectCard({ p, i, big }) {
+  return (
+    <Spotlight className={`group h-full flex flex-col rounded-3xl border border-white/10 bg-white/[0.02] hover:border-white/25 transition-colors ${big ? 'p-7 md:p-9 min-h-[360px]' : 'p-6 md:p-7 min-h-[320px]'}`}>
+      <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-white/40">
+        <span>P/{String(i + 1).padStart(2, '0')} · {p.category}</span>
+        <a href={p.github} target="_blank" rel="noopener noreferrer" aria-label={`${p.title} on GitHub`} className="w-9 h-9 rounded-full border border-white/10 flex items-center justify-center group-hover:bg-acc group-hover:text-[#05060a] group-hover:border-transparent transition-all group-hover:rotate-45">
+          <ArrowUpRight size={16} />
+        </a>
+      </div>
+      <h3 className={`mt-6 font-semibold tracking-[-0.03em] leading-[1.05] ${big ? 'text-3xl md:text-4xl' : 'text-2xl'}`}>{p.title}</h3>
+      <p className="mt-3 text-white/55 leading-relaxed flex-1">{p.description}</p>
+      <div className="mt-6 font-serif italic text-2xl text-acc">{p.metric}</div>
+      <div className="mt-5 pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+        <Tags items={p.tags.slice(0, 4)} />
+        <div className="flex gap-3 text-sm">
+          <a href={p.github} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-white/55 hover:text-white"><Github size={15} /> Code</a>
+          {p.live && <a href={p.live} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-white/55 hover:text-acc"><ExternalLink size={15} /> Live</a>}
         </div>
-        <ul className="space-y-3">
-          {lessons.map((l) => {
-            const [head, ...rest] = l.split(':');
+      </div>
+    </Spotlight>
+  );
+}
+
+function Projects() {
+  const [filter, setFilter] = useState('All');
+  const ordered = [...projects].sort((a, b) => Number(!!b.featured) - Number(!!a.featured));
+  const shown = ordered.filter((p) => filter === 'All' || p.category === filter);
+
+  return (
+    <Section id="projects">
+      <SectionHead n="04" label="Projects">Things I've <Em>built</Em></SectionHead>
+
+      <div className="flex flex-wrap gap-2 mb-10">
+        {projectCategories.map((c) => {
+          const count = c === 'All' ? projects.length : projects.filter((p) => p.category === c).length;
+          return (
+            <button
+              key={c}
+              onClick={() => setFilter(c)}
+              className={`relative px-4 py-2 rounded-full text-sm border transition-colors ${filter === c ? 'text-[#05060a] border-transparent' : 'text-white/60 border-white/10 hover:text-white'}`}
+            >
+              {filter === c && <motion.span layoutId="pill" className="absolute inset-0 rounded-full bg-acc" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
+              <span className="relative">{c} <span className="font-mono text-[10px] opacity-60">{count}</span></span>
+            </button>
+          );
+        })}
+      </div>
+
+      <motion.div layout className="grid md:grid-cols-6 gap-4">
+        <AnimatePresence mode="popLayout">
+          {shown.map((p, i) => {
+            const big = p.featured && filter === 'All';
             return (
-              <li key={l} className="text-sm leading-relaxed text-[var(--text-muted)]">
-                <span className="font-semibold text-[var(--text-main)]">{head}:</span>{rest.join(':')}
-              </li>
+              <motion.div
+                key={p.title}
+                layout
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.45, ease }}
+                className={big ? 'md:col-span-3' : 'md:col-span-3 lg:col-span-2'}
+              >
+                <ProjectCard p={p} i={i} big={big} />
+              </motion.div>
             );
           })}
-        </ul>
+        </AnimatePresence>
       </motion.div>
-    </div>
-  </Section>
-);
+
+      <motion.a {...rise} href={profile.github} target="_blank" rel="noopener noreferrer" className="mt-12 inline-flex items-center gap-2 font-mono text-sm text-white/60 hover:text-acc transition-colors">
+        all repositories on GitHub <ArrowUpRight size={16} />
+      </motion.a>
+    </Section>
+  );
+}
+
+// ─────────────────────────── JOURNEY: TRAINING LOG ───────────────────────────
+const LOSS = [2.4, 1.75, 1.2, 0.85, 0.55, 0.36];
+const CW = 640, CH = 300, PAD = 40;
+
+function TrainingLog() {
+  const pts = journey.map((j, i) => ({
+    ...j,
+    x: PAD + (i * (CW - PAD * 2)) / (journey.length - 1),
+    y: PAD + (1 - LOSS[i] / 2.6) * (CH - PAD * 2),
+  }));
+  const d = pts.reduce((acc, p, i) => {
+    if (i === 0) return `M ${p.x} ${p.y}`;
+    const prev = pts[i - 1];
+    const cx = (prev.x + p.x) / 2;
+    return `${acc} C ${cx} ${prev.y}, ${cx} ${p.y}, ${p.x} ${p.y}`;
+  }, '');
+  const [active, setActive] = useState(journey.length - 1);
+
+  return (
+    <Section id="journey">
+      <SectionHead n="05" label="Learning journey" sub="Every phase lowered the loss. (The y-axis is illustrative; the work is real.)">
+        Training <Em>log</Em>
+      </SectionHead>
+
+      <div className="grid lg:grid-cols-12 gap-6">
+        <motion.div {...rise} className="lg:col-span-7 rounded-3xl border border-white/10 bg-[#07080d] p-5 md:p-8">
+          <div className="flex justify-between font-mono text-[11px] text-white/40 mb-3">
+            <span>loss ↓</span><span>epoch →</span>
+          </div>
+          <svg viewBox={`0 0 ${CW} ${CH}`} className="w-full h-auto overflow-visible">
+            {[0, 1, 2, 3].map((g) => (
+              <line key={g} x1={PAD} x2={CW - PAD} y1={PAD + (g * (CH - PAD * 2)) / 3} y2={PAD + (g * (CH - PAD * 2)) / 3} stroke="rgba(255,255,255,0.06)" strokeDasharray="3 5" />
+            ))}
+            <motion.path
+              d={`${d} L ${pts[pts.length - 1].x} ${CH - PAD} L ${pts[0].x} ${CH - PAD} Z`}
+              fill="var(--acc)" initial={{ opacity: 0 }} whileInView={{ opacity: 0.07 }} viewport={{ once: true }} transition={{ delay: 1.2, duration: 1 }}
+            />
+            <motion.path
+              d={d} fill="none" stroke="var(--acc)" strokeWidth="2.5" strokeLinecap="round"
+              initial={{ pathLength: 0 }} whileInView={{ pathLength: 1 }} viewport={{ once: true }} transition={{ duration: 2, ease }}
+            />
+            {pts.map((p, i) => (
+              <g key={i} onMouseEnter={() => setActive(i)} onClick={() => setActive(i)}>
+                <circle cx={p.x} cy={p.y} r="18" fill="transparent" />
+                <circle cx={p.x} cy={p.y} r={active === i ? 7 : 4.5} fill={active === i ? 'var(--acc)' : '#05060a'} stroke="var(--acc)" strokeWidth="2" style={{ transition: 'all .25s' }} />
+                <text x={p.x} y={CH - 8} textAnchor="middle" fontSize="11" fontFamily="JetBrains Mono" fill={active === i ? 'var(--acc)' : 'rgba(255,255,255,0.4)'}>{p.year}</text>
+              </g>
+            ))}
+          </svg>
+          <AnimatePresence mode="wait">
+            <motion.div key={active} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="mt-4 flex gap-4 items-baseline min-h-[3.5rem]">
+              <span className="font-mono text-xs text-acc shrink-0">epoch {pts[active].year}</span>
+              <div>
+                <div className="font-semibold">{pts[active].title}</div>
+                <div className="text-sm text-white/50">{pts[active].text}</div>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        </motion.div>
+
+        <motion.div {...rise} transition={{ ...rise.transition, delay: 0.1 }} className="lg:col-span-5 rounded-3xl border border-white/10 bg-white/[0.02] p-6 md:p-8">
+          <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-acc mb-6">Eval notes · lessons that stuck</div>
+          <ol className="space-y-5">
+            {lessons.map((l, i) => {
+              const [head, ...rest] = l.split(':');
+              const body = rest.join(':').trim();
+              return (
+                <li key={l} className="flex gap-4">
+                  <span className="font-serif italic text-2xl text-white/25 leading-none w-6 shrink-0">{i + 1}</span>
+                  <p className="text-[15px] leading-relaxed text-white/55"><span className="text-white font-medium">{head}.</span> {body.charAt(0).toUpperCase() + body.slice(1)}</p>
+                </li>
+              );
+            })}
+          </ol>
+        </motion.div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 lg:grid-cols-6 gap-3">
+        {journey.map((j, i) => (
+          <button
+            key={j.title}
+            onMouseEnter={() => setActive(i)}
+            onClick={() => setActive(i)}
+            className={`text-left rounded-2xl border p-4 transition-colors ${active === i ? 'border-[var(--acc)] bg-acc-soft' : 'border-white/10 hover:border-white/20'}`}
+          >
+            <div className="font-mono text-[11px] text-acc">{j.year}</div>
+            <div className="mt-1 text-sm font-medium leading-snug">{j.title}</div>
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ─────────────────────────── TOOLKIT ───────────────────────────
+const slug = (s) => s.toLowerCase().replace(/[^a-z]+/g, '-').replace(/-$/, '');
+
+function Toolkit() {
+  const [tab, setTab] = useState(0);
+  return (
+    <Section id="skills">
+      <SectionHead n="06" label="Stack">The <Em>toolkit</Em></SectionHead>
+      <motion.div {...rise} className="rounded-3xl border border-white/10 bg-[#07080d] overflow-hidden">
+        <div className="flex items-center gap-2 px-5 py-3 border-b border-white/10">
+          <span className="w-3 h-3 rounded-full bg-[#ff5f57]" /><span className="w-3 h-3 rounded-full bg-[#febc2e]" /><span className="w-3 h-3 rounded-full bg-[#28c840]" />
+          <span className="ml-3 font-mono text-xs text-white/35">~/shivam/stack: zsh</span>
+        </div>
+        <div className="flex overflow-x-auto border-b border-white/10">
+          {skills.map((s, i) => (
+            <button
+              key={s.group}
+              onClick={() => setTab(i)}
+              className={`px-5 py-3 font-mono text-xs whitespace-nowrap border-r border-white/10 transition-colors ${tab === i ? 'bg-acc text-[#05060a]' : 'text-white/50 hover:text-white'}`}
+            >
+              {s.group}
+            </button>
+          ))}
+        </div>
+        <div className="p-6 md:p-10 font-mono text-sm min-h-[300px]">
+          <div className="text-white/45"><span className="text-acc">➜</span> <span className="text-white/70">~</span> stack list --group <span className="text-acc">{slug(skills[tab].group)}</span></div>
+          <AnimatePresence mode="wait">
+            <motion.div key={tab} className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-3" exit={{ opacity: 0 }}>
+              {skills[tab].items.map((it, i) => (
+                <motion.div
+                  key={it}
+                  initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: i * 0.04 }}
+                  className="flex items-center gap-3 text-white/80"
+                >
+                  <span className="text-acc">✓</span>{it}
+                </motion.div>
+              ))}
+            </motion.div>
+          </AnimatePresence>
+          <div className="mt-8 text-white/30">{skills[tab].items.length} packages · all in active use</div>
+        </div>
+      </motion.div>
+    </Section>
+  );
+}
 
 // ─────────────────────────── ACHIEVEMENTS ───────────────────────────
-const Achievements = () => (
-  <Section id="achievements" icon={<Trophy size={22} />} eyebrow="Achievements" title="Milestones">
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      {achievements.map((a, i) => (
-        <motion.div
-          key={a.title}
-          {...reveal}
-          transition={{ duration: 0.5, delay: i * 0.08 }}
-          className="p-6 rounded-2xl text-center bg-[var(--glass-bg)] border border-[var(--glass-border)] hover:border-[var(--accent)] transition-colors"
-        >
-          <Trophy size={26} className="mx-auto mb-3 text-[var(--accent)]" />
-          <div className="font-bold text-lg">{a.title}</div>
-          <div className="text-sm text-[var(--text-muted)] mt-1">{a.detail}</div>
-        </motion.div>
-      ))}
-    </div>
-  </Section>
-);
+function Leaderboard() {
+  return (
+    <Section id="achievements">
+      <SectionHead n="07" label="Achievements">Leader<Em>boards</Em></SectionHead>
+      <div className="border-t border-white/10">
+        {achievements.map((a, i) => {
+          const num = a.detail.match(/\d{3,}/)?.[0];
+          return (
+            <motion.div
+              key={a.title}
+              {...rise}
+              transition={{ ...rise.transition, delay: i * 0.06 }}
+              className="group grid grid-cols-12 items-center gap-4 py-7 md:py-9 border-b border-white/10 hover:bg-white/[0.02] transition-colors"
+            >
+              <span className="col-span-1 font-mono text-xs text-white/35">0{i + 1}</span>
+              <span className="col-span-5 md:col-span-4 text-2xl md:text-4xl font-semibold tracking-tight group-hover:text-acc transition-colors">{a.title}</span>
+              <span className="col-span-6 md:col-span-4 text-white/55">{a.detail}</span>
+              <span className="hidden md:block col-span-3 text-right font-serif italic text-5xl text-white/15 group-hover:text-acc transition-colors">{num ? `#${num}` : '★'}</span>
+            </motion.div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
 
 // ─────────────────────────── CONTACT ───────────────────────────
-const Contact = () => (
-  <section id="contact" className="py-24">
-    <motion.div {...reveal} className="relative rounded-3xl p-10 md:p-16 text-center overflow-hidden border border-[var(--glass-border)] bg-[var(--glass-bg)]">
-      <div className="absolute inset-0 bg-gradient-to-br from-[var(--accent-a15)] via-transparent to-[var(--accent-grad-a15)] pointer-events-none" />
-      <div className="relative">
-        <h2 className="text-3xl md:text-5xl font-bold tracking-tight mb-4">
-          Let's build something{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)]">measurable</span>.
-        </h2>
-        <p className="text-lg text-[var(--text-muted)] max-w-xl mx-auto mb-8">
-          Happy to talk about RAG, AI memory, retrieval evals, LLM inference or data pipelines.
-        </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <a href={`mailto:${profile.email}`} className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-medium text-white bg-gradient-to-r from-[var(--accent)] to-[var(--accent-grad)] hover:opacity-90 transition-opacity">
-            <Mail size={18} /> {profile.email}
-          </a>
-          <SocialButton href={profile.linkedin} icon={<Linkedin size={18} />} label="LinkedIn" />
-          <SocialButton href={profile.github} icon={<Github size={18} />} label="GitHub" />
+function Magnetic({ children, className = '', ...rest }) {
+  const [t, setT] = useState({ x: 0, y: 0 });
+  return (
+    <a
+      {...rest}
+      onMouseMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setT({ x: (e.clientX - r.left - r.width / 2) * 0.25, y: (e.clientY - r.top - r.height / 2) * 0.35 });
+      }}
+      onMouseLeave={() => setT({ x: 0, y: 0 })}
+      style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: 'transform .25s cubic-bezier(.22,1,.36,1)' }}
+      className={className}
+    >
+      {children}
+    </a>
+  );
+}
+
+function Contact({ onAsk }) {
+  const time = useISTClock();
+  return (
+    <section id="contact" className="relative overflow-hidden border-t border-white/10">
+      <div className="absolute -bottom-1/2 left-1/2 -translate-x-1/2 w-[900px] h-[900px] rounded-full blur-[160px] opacity-20 bg-acc pointer-events-none" />
+      <div className="relative max-w-7xl mx-auto px-5 md:px-8 pt-28 md:pt-40 pb-10">
+        <motion.div {...rise} className="font-mono text-xs uppercase tracking-[0.25em] text-white/45 flex items-center gap-4">
+          <span className="text-acc">08</span><span className="h-px w-12 bg-white/20" />Contact
+        </motion.div>
+        <motion.h2 {...rise} className="mt-6 text-[13vw] md:text-[9vw] font-semibold tracking-[-0.05em] leading-[0.88]">
+          Let's build<br />something <Em>measurable.</Em>
+        </motion.h2>
+
+        <div className="mt-14 flex flex-wrap items-center gap-4">
+          <Magnetic href={`mailto:${profile.email}`} className="inline-flex items-center gap-3 h-16 px-8 rounded-full bg-acc text-[#05060a] text-base md:text-lg font-medium glow-acc">
+            <Mail size={20} /> {profile.email}
+          </Magnetic>
+          <Magnetic href={profile.linkedin} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 h-16 px-7 rounded-full border border-white/15 hover:border-[var(--acc)] transition-colors">
+            <Linkedin size={18} /> LinkedIn
+          </Magnetic>
+          <Magnetic href={profile.github} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 h-16 px-7 rounded-full border border-white/15 hover:border-[var(--acc)] transition-colors">
+            <Github size={18} /> GitHub
+          </Magnetic>
+        </div>
+
+        <div className="mt-28 pt-6 border-t border-white/10 grid md:grid-cols-4 gap-4 font-mono text-[11px] uppercase tracking-wider text-white/40">
+          <span>© {new Date().getFullYear()} {profile.name}</span>
+          <span>Bengaluru · {time} IST</span>
+          <button onClick={onAsk} className="text-left uppercase hover:text-acc transition-colors">Press ⌘K to query this site</button>
+          <a href="#top" className="md:text-right hover:text-acc transition-colors">Back to top ↑</a>
         </div>
       </div>
-    </motion.div>
-  </section>
-);
-
-// ─────────────────────────── SHARED ───────────────────────────
-const Section = ({ id, icon, eyebrow, title, children }) => (
-  <section id={id} className="py-20 scroll-mt-16">
-    <motion.div {...reveal} className="mb-10">
-      <div className="flex items-center gap-2 text-[var(--accent)] text-sm font-semibold uppercase tracking-[0.2em] mb-3">
-        {icon} {eyebrow}
-      </div>
-      <h2 className="text-3xl md:text-4xl font-bold tracking-tight">{title}</h2>
-    </motion.div>
-    {children}
-  </section>
-);
-
-const SocialButton = ({ href, icon, label }) => (
-  <a
-    href={href}
-    target={href.startsWith('mailto:') ? undefined : '_blank'}
-    rel="noopener noreferrer"
-    className="inline-flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium bg-[var(--glass-bg)] border border-[var(--glass-border)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent)] transition-colors"
-  >
-    {icon} {label}
-  </a>
-);
-
-const TagList = ({ tags, className = '', large = false }) => (
-  <div className={`flex flex-wrap gap-2 ${className}`}>
-    {tags.map((tag) => (
-      <span
-        key={tag}
-        className={`${large ? 'px-3 py-1.5 text-[13px]' : 'px-2.5 py-1 text-xs'} font-medium rounded-full bg-[var(--glass-bg)] border border-[var(--glass-border)] text-[var(--text-muted)]`}
-      >
-        {tag}
-      </span>
-    ))}
-  </div>
-);
-
-export default App;
+    </section>
+  );
+}
